@@ -13,14 +13,17 @@ st.markdown("""
 аналіз похибок квантування, стійкості інтерфейсів передачі даних та методів модуляції.
 """)
 
-# Визначення вкладок
-tab_intro, tab1, tab2, tab3, tab4, tab5 = st.tabs([
-    "Вступ: Теорія сигналів",
-    "1. Дискретизація (Час)", 
-    "2. Квантування (Амплітуда)", 
-    "3. Інтерфейси (Фізичний рівень)",
+tab_intro, tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8,tab_theory = st.tabs([
+    "Вступ",
+    "1. Дискретизація", 
+    "2. Квантування", 
+    "3. Інтерфейси",
     "4. Аудіо (PCM)",
-    "5. Модуляція (ASK/FSK)"
+    "5. Модуляція",
+    "6. Цифрова фільтрація",
+    "7. Математична згортка",
+    "8. Спектральний аналіз",
+    "Теоретичний довідник",
 ])
 
 # --- ВКЛАДКА ВСТУП ---
@@ -368,3 +371,360 @@ with tab5:
             height=400
         )
         st.plotly_chart(fig_mod, use_container_width=True)
+        # --- ВКЛАДКА 6: ЦИФРОВА ФІЛЬТРАЦІЯ (НОВА) ---
+with tab6:
+    st.header("6. Цифрова фільтрація: Ковзне середнє (Moving Average)")
+    
+    with st.expander("ТЕОРЕТИЧНІ ВІДОМОСТІ: Лінійні цифрові фільтри", expanded=True):
+        st.write("""
+        **Цифровий фільтр** — це математичний алгоритм, що перетворює послідовність чисел (вхідний сигнал) в іншу послідовність (вихідний сигнал) з метою зміни частотних характеристик.
+        Найпростішим типом FIR-фільтра (Finite Impulse Response) є фільтр ковзного середнього.
+        """)
+        
+        col_f1, col_f2 = st.columns(2)
+        with col_f1:
+            st.markdown("**Різницеве рівняння:**")
+            st.write("Кожне значення вихідного сигналу є середнім арифметичним M останніх точок вхідного сигналу:")
+            st.latex(r"y[n] = \frac{1}{M} \sum_{k=0}^{M-1} x[n-k]")
+            st.write("Де $M$ — порядок фільтра (розмір вікна).")
+            
+        with col_f2:
+            st.markdown("**Фізичний зміст:**")
+            st.write("""
+            Операція усереднення діє як фільтр низьких частот (Low-pass filter). 
+            Вона пригнічує швидкі зміни сигналу (високочастотний шум), залишаючи повільні зміни (корисний сигнал).
+            """)
+
+    st.divider()
+    st.subheader("Моделювання шумозаглушення")
+    
+    col_filter_ctrl, col_filter_viz = st.columns([1, 2])
+    
+    with col_filter_ctrl:
+        st.markdown("**Параметри фільтра:**")
+        window_size = st.slider("Розмір вікна M (точок)", 1, 50, 10)
+        noise_amp = st.slider("Амплітуда шуму", 0.0, 1.0, 0.3)
+        
+        st.write("---")
+        st.info("""
+        Збільшення параметра M покращує придушення шуму, 
+        але призводить до втрати деталізації (згладжування різких фронтів) 
+        та вносить часову затримку.
+        """)
+
+    with col_filter_viz:
+        # Генерація сигналу
+        t_f = np.linspace(0, 4*np.pi, 200)
+        clean_signal = np.sin(t_f)
+        # Додавання шуму
+        noise_f = np.random.normal(0, noise_amp, len(t_f))
+        noisy_signal = clean_signal + noise_f
+        
+        # Застосування фільтра (Математична операція згортки з ядром з одиниць)
+        # Ядро фільтра: [1/M, 1/M, ..., 1/M]
+        kernel = np.ones(window_size) / window_size
+        filtered_signal = np.convolve(noisy_signal, kernel, mode='same')
+        
+        fig_filt = go.Figure()
+        fig_filt.add_trace(go.Scatter(x=t_f, y=noisy_signal, mode='lines', name='Зашумлений вхід x[n]', line=dict(color='lightgray', width=1)))
+        fig_filt.add_trace(go.Scatter(x=t_f, y=clean_signal, mode='lines', name='Ідеал (для порівняння)', line=dict(color='green', dash='dot', width=2)))
+        fig_filt.add_trace(go.Scatter(x=t_f, y=filtered_signal, mode='lines', name='Відфільтрований вихід y[n]', line=dict(color='blue', width=3)))
+        
+        fig_filt.update_layout(title="Результат фільтрації", xaxis_title="n (відліки)", yaxis_title="Амплітуда", height=400, margin=dict(l=0, r=0, t=30, b=0))
+        st.plotly_chart(fig_filt, use_container_width=True)
+
+# --- ВКЛАДКА 7: ЗГОРТКА (НОВА) ---
+with tab7:
+    st.header("7. Математична згортка (Convolution)")
+    
+    with st.expander("ТЕОРЕТИЧНІ ВІДОМОСТІ: Основа лінійних систем", expanded=True):
+        st.write("""
+        **Згортка** — це фундаментальна операція, що визначає вихід лінійної системи $y[n]$ як реакцію вхідного сигналу $x[n]$ на імпульсну характеристику системи $h[n]$.
+        Це математична основа всієї цифрової обробки сигналів (фільтрація, ефекти відлуння, розмиття зображень).
+        """)
+        st.latex(r"(x * h)[n] = \sum_{k=-\infty}^{\infty} x[k] \cdot h[n-k]")
+        st.write("Алгоритм: відобразити $h$ дзеркально, зсунути на $n$, перемножити з $x$ та знайти суму.")
+
+    st.divider()
+    st.subheader("Візуалізація процесу 'Зсув -> Множення -> Сума'")
+    
+    col_conv_ctrl, col_conv_viz = st.columns([1, 2])
+    
+    with col_conv_ctrl:
+        st.markdown("**Керування:**")
+        # Сигнал - прямокутний імпульс
+        sig_len = 20
+        signal_x = np.zeros(50)
+        signal_x[10:10+sig_len] = 1
+        
+        # Ядро (Kernel) - експоненційне затухання
+        kernel_len = 10
+        kernel_h = np.exp(-np.linspace(0, 2, kernel_len))
+        
+        # Слайдер зсуву
+        shift_n = st.slider("Параметр зсуву n (Час)", 0, 49, 0)
+        
+        st.write("---")
+        st.write("**Легенда:**")
+        st.write("🔵 **Синій:** Вхідний сигнал $x[k]$")
+        st.write("🟠 **Помаранчевий:** Імпульсна характеристика $h[n-k]$ (рухоме вікно)")
+        st.write("🔴 **Червона точка:** Результат згортки $y[n]$ у поточний момент.")
+
+    with col_conv_viz:
+        # Візуалізація зміщення ядра
+        # Створюємо масив h[n-k]. Це h, розвернутий і зсунутий на n.
+        # Для візуалізації просто розмістимо його у відповідній позиції на осі.
+        h_shifted = np.zeros(50)
+        
+        # Математика індексів для відображення "наїжджання"
+        start_idx = shift_n - kernel_len + 1
+        end_idx = shift_n + 1
+        
+        # Обрізаємо межі, щоб не вийти за межі масиву
+        h_indices = np.arange(start_idx, end_idx)
+        valid_mask = (h_indices >= 0) & (h_indices < 50)
+        
+        # Заповнюємо зсунуте ядро (розвернуте у часі для формули, але тут ми показуємо вікно)
+        # Для наочності показуємо саме вікно фільтра, яке рухається по сигналу
+        if np.any(valid_mask):
+             # Kernel flip is inherent in convolution definition usually viewed as sliding window
+             h_shifted[h_indices[valid_mask]] = kernel_h[::-1][valid_mask]
+
+        # Обчислення добутку (перетин площ)
+        product = signal_x * h_shifted
+        current_sum = np.sum(product)
+        
+        # Повна згортка для нижнього графіка
+        full_convolution = np.convolve(signal_x, kernel_h, mode='full')[:50]
+        
+        # Графік 1: Процес перекриття
+        fig_conv1 = go.Figure()
+        fig_conv1.add_trace(go.Bar(y=signal_x, name='Сигнал x[k]', marker_color='rgba(0,0,255,0.3)'))
+        fig_conv1.add_trace(go.Scatter(y=h_shifted, mode='lines', fill='tozeroy', name='Ядро h[n-k]', line=dict(color='orange')))
+        fig_conv1.add_trace(go.Bar(y=product, name='Добуток', marker_color='rgba(255,0,0,0.5)'))
+        fig_conv1.update_layout(title=f"Крок 1: Множення (n={shift_n})", yaxis_range=[0, 1.2], height=250, margin=dict(l=0, r=0, t=30, b=0), showlegend=False)
+        st.plotly_chart(fig_conv1, use_container_width=True)
+        
+        # Графік 2: Результат (Накопичення суми)
+        fig_conv2 = go.Figure()
+        fig_conv2.add_trace(go.Scatter(y=full_convolution, mode='lines', name='Результат y[n]', line=dict(color='gray', dash='dot')))
+        # Поточна точка
+        fig_conv2.add_trace(go.Scatter(x=[shift_n], y=[full_convolution[shift_n]], mode='markers', name='Поточне значення', marker=dict(color='red', size=15)))
+        
+        fig_conv2.update_layout(title=f"Крок 2: Результат суми = {current_sum:.2f}", height=250, margin=dict(l=0, r=0, t=30, b=0))
+        st.plotly_chart(fig_conv2, use_container_width=True)
+        # --- ВКЛАДКА 8: СПЕКТРАЛЬНИЙ АНАЛІЗ (НОВА) ---
+with tab8:
+    st.header("8. Спектральний аналіз: Перетворення Фур'є")
+    
+    with st.expander("ТЕОРЕТИЧНІ ВІДОМОСТІ: Частотна область", expanded=True):
+        st.write("""
+        Будь-який складний періодичний сигнал може бути представлений як сума простих гармонічних коливань (синусоїд) з різними частотами та амплітудами.
+        Перехід від часової області ($t$) до частотної ($f$) здійснюється за допомогою **Дискретного перетворення Фур'є (DFT)**.
+        """)
+        
+        col_fft1, col_fft2 = st.columns(2)
+        with col_fft1:
+            st.markdown("**Формула DFT:**")
+            st.latex(r"X[k] = \sum_{n=0}^{N-1} x[n] \cdot e^{-j 2\pi \frac{kn}{N}}")
+            st.write("""
+            Де:
+            * $x[n]$ — вхідний сигнал (часові відліки).
+            * $X[k]$ — комплексний спектр (амплітуда і фаза).
+            * $N$ — кількість точок.
+            """)
+            
+        with col_fft2:
+            st.markdown("**Амплітудний спектр:**")
+            st.write("Для візуалізації використовується модуль комплексного числа $X[k]$:")
+            st.latex(r"|X[k]| = \sqrt{\text{Re}(X[k])^2 + \text{Im}(X[k])^2}")
+            st.write("Він показує енергетичний внесок кожної частоти у загальний сигнал.")
+
+    st.divider()
+    st.subheader("Моделювання спектрального розкладання")
+    
+    col_fft_ctrl, col_fft_viz = st.columns([1, 2])
+    
+    with col_fft_ctrl:
+        st.markdown("**Синтез сигналу:**")
+        st.write("Сформуємо складний сигнал із двох синусоїд та шуму:")
+        st.latex(r"x(t) = A_1 \sin(2\pi f_1 t) + A_2 \sin(2\pi f_2 t) + \text{Noise}")
+        
+        st.write("---")
+        # Компонента 1
+        f1 = st.slider("Частота f1 (Гц)", 10, 100, 50)
+        a1 = st.slider("Амплітуда A1", 0.1, 2.0, 1.0)
+        
+        # Компонента 2
+        f2 = st.slider("Частота f2 (Гц)", 10, 100, 80)
+        a2 = st.slider("Амплітуда A2", 0.0, 2.0, 0.5)
+        
+        # Шум
+        noise_power = st.slider("Рівень шуму", 0.0, 1.0, 0.2)
+        
+        st.markdown("**Параметри аналізу:**")
+        N_points = 1000  # Кількість точок
+        Fs_fft = 500     # Частота дискретизації для цього прикладу
+
+    with col_fft_viz:
+        # 1. Генерація часового сигналу
+        t_fft = np.linspace(0, N_points/Fs_fft, N_points)
+        
+        sig1 = a1 * np.sin(2 * np.pi * f1 * t_fft)
+        sig2 = a2 * np.sin(2 * np.pi * f2 * t_fft)
+        noise_sig = np.random.normal(0, noise_power, N_points)
+        
+        composite_signal = sig1 + sig2 + noise_sig
+        
+        # 2. Обчислення FFT
+        fft_values = np.fft.fft(composite_signal)
+        fft_freqs = np.fft.fftfreq(N_points, 1/Fs_fft)
+        
+        # Беремо тільки позитивну частину спектру (першу половину)
+        half_n = N_points // 2
+        fft_freqs_pos = fft_freqs[:half_n]
+        # Нормалізація амплітуди (2/N)
+        fft_magnitude = 2.0/N_points * np.abs(fft_values[:half_n])
+        
+        # 3. Візуалізація - Часова область
+        fig_time = go.Figure()
+        fig_time.add_trace(go.Scatter(x=t_fft[:200], y=composite_signal[:200], mode='lines', name='x(t)', line=dict(color='black', width=1)))
+        fig_time.update_layout(title="Часова область (Осцилограма)", xaxis_title="Час (с)", yaxis_title="Амплітуда", height=300, margin=dict(l=0, r=0, t=30, b=0))
+        st.plotly_chart(fig_time, use_container_width=True)
+        
+        # 4. Візуалізація - Частотна область
+        fig_freq = go.Figure()
+        # Малюємо спектр
+        fig_freq.add_trace(go.Bar(x=fft_freqs_pos, y=fft_magnitude, name='Спектр |X[k]|', marker_color='purple'))
+        
+        # Додаємо маркери ідеальних частот для порівняння
+        fig_freq.add_vline(x=f1, line_dash="dash", line_color="green", annotation_text="f1")
+        if a2 > 0:
+            fig_freq.add_vline(x=f2, line_dash="dash", line_color="orange", annotation_text="f2")
+            
+        fig_freq.update_layout(
+            title="Частотна область (Спектрограма)", 
+            xaxis_title="Частота (Гц)", 
+            yaxis_title="Магнітуда (Амплітуда)", 
+            height=300, 
+            margin=dict(l=0, r=0, t=30, b=0),
+            xaxis_range=[0, 150] # Обмежуємо вигляд для зручності
+        )
+        st.plotly_chart(fig_freq, use_container_width=True)
+
+# --- ВКЛАДКА: ТЕОРЕТИЧНИЙ ДОВІДНИК ---
+with tab_theory:
+    st.header("Теоретичні основи цифрової обробки сигналів")
+    st.markdown("""
+    Цей розділ містить формалізований математичний опис процесів перетворення та обробки сигналів. 
+    Матеріал структуровано за основними етапами цифрової обробки: від дискретизації до спектрального аналізу.
+    """)
+
+# --- ВКЛАДКА: ТЕОРЕТИЧНИЙ ДОВІДНИК (ПОВНА ІНТЕГРОВАНА ВЕРСІЯ) ---
+with tab_theory:
+    st.header("Математичний апарат цифрової обробки сигналів")
+    st.markdown("""
+    Цей розділ поєднує класичну теорію сигналів з поглибленим математичним аналізом та філософією сприйняття інформації.
+    """)
+
+    # --- НОВЕ: ФІЛОСОФІЯ ---
+    with st.expander("0. ФІЛОСОФІЯ ЦОС: Епістемологія дискретності", expanded=False):
+        st.markdown("#### Від Неперервності до Дискретності")
+        st.write("""
+        Світ, який ми сприймаємо (звук, світло), є **неперервним** (аналоговим). Проте обчислювальні машини оперують станами (0/1).
+        ЦОС — це міст між цими світами. Це процес свідомої втрати частини інформації заради можливості обробки та зберігання решти.
+        """)
+        st.info("Головна дилема ЦОС: Скільки інформації можна відкинути, щоб повідомлення залишилося істинним?")
+        
+        st.markdown("#### Детермінізм проти Стохастики")
+        st.write("""
+        У класичній механіці сигнал $x(t)$ є детермінованим. У ЦОС сигнал часто розглядається як реалізація випадкового процесу,
+        оскільки шум квантування та каналу є невід'ємними частинами системи.
+        """)
+
+    # --- СТАРЕ + НОВЕ: ПРОСТОРИ ---
+    with st.expander("1. Теорія сигналів: Функціональний аналіз та Простори", expanded=True):
+        st.markdown("#### 1.1. Простір $L^2$ (Гільбертів простір)")
+        st.write("""
+        У теорії сигналів енергетичні сигнали розглядаються як вектори у нескінченновимірному просторі $L^2(\\mathbb{R})$.
+        Умова скінченності енергії:
+        """)
+        st.latex(r"E_x = \|x\|^2 = \int_{-\infty}^{\infty} |x(t)|^2 dt < \infty")
+        
+        st.markdown("#### 1.2. Теорема Планшереля (Збереження енергії)")
+        st.write("""
+        Теорема стверджує унітарність перетворення Фур'є. Енергія сигналу залишається незмінною при переході від часу до частоти:
+        """)
+        st.latex(r"\int_{-\infty}^{\infty} |x(t)|^2 dt = \int_{-\infty}^{\infty} |X(f)|^2 df")
+        st.write("Це означає, що спектральне представлення є просто поворотом вектора сигналу в гільбертовому просторі.")
+
+    # --- СТАРЕ: SINC ТА ВІДНОВЛЕННЯ ---
+    with st.expander("2. Sinc-функція та Ідеальна інтерполяція (Reconstruction)"):
+        st.markdown("#### 2.1. Властивості Sinc")
+        st.write("Нормалізована функція sinc визначається як:")
+        st.latex(r"\text{sinc}(t) = \frac{\sin(\pi t)}{\pi t}")
+        st.write("Вона є дуальною до прямокутного вікна у частотній області: $\\text{rect}(f) \\xleftrightarrow{\\mathcal{F}} \\text{sinc}(t)$.")
+
+        st.markdown("#### 2.2. Формула інтерполяції Віттекера-Шеннона")
+        st.write("""
+        Математичний опис роботи ідеального ЦАП (DAC). Відновлення неперервного сигналу $x(t)$ з відліків $x[n]$:
+        """)
+        st.latex(r"x(t) = \sum_{n=-\infty}^{\infty} x[n] \cdot \text{sinc}\left(\frac{t - nT_s}{T_s}\right)")
+        st.write("Кожен відлік породжує 'хвилю' sinc, і їх суперпозиція формує ідеальну гладку криву.")
+
+    # --- НОВЕ + СТАРЕ: ДИСКРЕТИЗАЦІЯ ---
+    with st.expander("3. Дискретизація: Від Пуассона до Найквіста"):
+        st.markdown("#### 3.1. Гребінець Дірака")
+        st.write("Дискретизація — це множення сигналу на послідовність дельта-функцій:")
+        st.latex(r"x_s(t) = x(t) \cdot \sum_{n=-\infty}^{\infty} \delta(t - nT_s)")
+        
+        st.markdown("#### 3.2. Формула підсумовування Пуассона (Aliasing)")
+        st.write("Пояснює появу копій спектру. Спектр дискретизованого сигналу — це сума зсунутих копій оригінального спектру:")
+        st.latex(r"X_s(f) = \frac{1}{T_s} \sum_{k=-\infty}^{\infty} X(f - k f_s)")
+        
+        st.markdown("#### 3.3. Критерій Найквіста")
+        st.write("Щоб копії спектру не перекривалися ($X(f) \\cap X(f-f_s) = \\emptyset$), частота вибірки має бути:")
+        st.latex(r"f_s > 2 \cdot f_{max}")
+
+    # --- НОВЕ + СТАРЕ: ЛІНІЙНІ СИСТЕМИ ---
+    with st.expander("4. Лінійні системи (LTI) та Згортка"):
+        st.markdown("#### 4.1. Операція Згортки (Convolution)")
+        st.write("Реакція системи $y[n]$ на вхідний сигнал $x[n]$ при відомій імпульсній характеристиці $h[n]$:")
+        st.latex(r"y[n] = (x * h)[n] = \sum_{k=-\infty}^{\infty} x[k] h[n - k]")
+        
+        st.markdown("#### 4.2. Теорема про згортку")
+        st.write("Складна операція згортки у часі перетворюється на просте множення у частотній області:")
+        st.latex(r"x[n] * h[n] \xleftrightarrow{\mathcal{F}} X(e^{j\omega}) \cdot H(e^{j\omega})")
+        
+        st.markdown("#### 4.3. Власні функції (Eigenfunctions)")
+        st.write("Комплексна експонента $e^{j\\omega n}$ є власною функцією LTI систем. Вона проходить через систему, змінюючи лише амплітуду та фазу, але не частоту.")
+
+    # --- НОВЕ + СТАРЕ: КВАНТУВАННЯ ---
+    with st.expander("5. Квантування: Статистична модель шуму"):
+        st.write("Квантування — це нелінійна операція додавання помилки:")
+        st.latex(r"x_q[n] = x[n] + e[n]")
+        
+        st.markdown("#### Щільність ймовірності та Потужність шуму")
+        st.write("Припускаючи рівномірний розподіл помилки $e[n]$ в межах кроку $\\Delta$, дисперсія шуму становить:")
+        st.latex(r"\sigma_e^2 = \int_{-\Delta/2}^{\Delta/2} e^2 \frac{1}{\Delta} de = \frac{\Delta^2}{12}")
+        st.info("Це фундаментальна межа точності цифрового представлення.")
+
+    # --- НОВЕ: СПЕКТРАЛЬНИЙ АНАЛІЗ ---
+    with st.expander("6. Спектральний аналіз: Ортогональні базиси"):
+        st.markdown("#### Розкладання по базису")
+        st.write("DFT (Дискретне перетворення Фур'є) проектує сигнал на ортогональний базис з комплексних експонент:")
+        st.latex(r"X[k] = \sum_{n=0}^{N-1} x[n] e^{-j \frac{2\pi}{N} kn}")
+        
+        st.markdown("#### Формула Ейлера")
+        st.write("Зв'язок комплексного спектру з реальним світом:")
+        st.latex(r"e^{j\phi} = \cos(\phi) + j\sin(\phi)")
+        st.write("Спектр показує 'швидкість обертання' фази сигналу на комплексній площині.")
+
+    # --- НОВЕ: МОДУЛЯЦІЯ ---
+    with st.expander("7. Модуляція: Комплексна обвідна та IQ"):
+        st.markdown("#### Аналітичний сигнал")
+        st.write("Сучасна теорія розглядає модуляцію як зміну вектора на площині IQ (In-phase / Quadrature):")
+        st.latex(r"s(t) = I(t)\cos(\omega_c t) - Q(t)\sin(\omega_c t)")
+        
+        st.markdown("#### Сузір'я (Constellation)")
+        st.write("Інформація кодується не просто частотою чи амплітудою, а положенням точки на комплексній площині $I + jQ$.")
